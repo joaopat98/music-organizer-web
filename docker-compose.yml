@@ -13,7 +13,7 @@ services:
     security_opt: [no-new-privileges:true]
     volumes:
       - type: bind
-        source: /mnt/raid1/media/music-organizer-inbox
+        source: /opt/music-organizer/uploads
         target: /inbox
         bind: {create_host_path: false}
       - type: bind

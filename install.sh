@@ -5,7 +5,7 @@ mountpoint -q /mnt/raid1
 test "$(id -u music-organizer)" = 992
 test "$(getent group media | cut -d: -f3)" = 1001
 install -d -o joao -g media -m 2775 /opt/music-organizer
-install -d -o music-organizer -g media -m 2770 /opt/music-organizer/data /mnt/raid1/media/music-organizer-inbox
+install -d -o music-organizer -g media -m 2770 /opt/music-organizer/data /opt/music-organizer/uploads
 install -o joao -g media -m 644 docker-compose.yml /opt/music-organizer/docker-compose.yml
 if [ ! -e /opt/music-organizer/.env ]; then
     umask 077
@@ -43,4 +43,4 @@ if [ -f /etc/systemd/system/music-organizer.service ]; then
 fi
 echo 'Music Organizer UI deployed at https://organizer.lindeza.pt behind Authelia.'
 echo 'Upload, review and import now run in one container. No separate watcher is needed.'
-echo 'Uploads remain on RAID1; job history lives on the SSD. Existing music-drop files were not moved or deleted.'
+echo 'Pending uploads and job history live on the SSD; imported music stays on RAID1. Existing music-drop files were not moved or deleted.'

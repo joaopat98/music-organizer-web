@@ -26,7 +26,7 @@ Mount three existing directories:
 | Container path | Contents | Suggested storage |
 | --- | --- | --- |
 | `/music` | Destination music library, writable | Main data disk |
-| `/inbox` | Pending uploads, writable | Main data disk |
+| `/inbox` | Pending uploads, writable | SSD |
 | `/data` | SQLite batch history, writable | SSD |
 
 Set `SECRET_KEY` to a random secret and `TRUSTED_HOSTS` to the hostname(s) used by
@@ -35,7 +35,7 @@ override `user:` for your media permissions. HTTPS is required for the session
 cookie. A private Docker network with no published app port is recommended.
 
 See `compose.example.yml` for a generic deployment. The main `docker-compose.yml`
-is the Obsidian Traefik/Authelia deployment: deployment directly under `/opt/music-organizer` (Compose, `.env`, `data/`),
+is the Obsidian Traefik/Authelia deployment: deployment directly under `/opt/music-organizer` (Compose, `.env`, `data/`, `uploads/`),
 UID 992, media GID 1001, and no published port. `install.sh` is specific to that
 server. It retires the native watcher only after the new container is healthy,
 and saves its script/unit for recovery. Existing SMB-share files are left intact;
