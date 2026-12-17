@@ -1,5 +1,5 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Music Organizer</title><link rel="stylesheet" href="/style.css"></head>
-<body><main><header><h1>Music Organizer</h1></header>
+<body><main><header><h1>Music Organizer <span id="version" aria-label="Version"></span></h1></header>
 <section class="upload"><h2>Upload</h2><p>MP3, FLAC, M4A, WAV, OGG, OPUS or ZIP. Maximum 2 GB per batch.</p><form id="upload"><label class="picker">Choose files<input type="file" id="files" multiple accept=".mp3,.flac,.m4a,.wav,.ogg,.opus,.zip" required></label><span id="selection">No files selected</span><button id="send">Upload</button></form><progress id="progress" max="100" value="0" hidden></progress><p id="message" role="status" aria-live="polite"></p></section>
 <div class="sectionhead"><h2>Batches</h2><span>Check tags before importing</span></div><div id="jobs"><p>Loading batches…</p></div></main><script src="/app.js"></script></body></html>

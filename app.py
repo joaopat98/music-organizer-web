@@ -88,7 +88,8 @@ def jobs():
     session.setdefault('csrf', uuid.uuid4().hex)
     with db() as c:
         rows = c.execute('SELECT document FROM jobs ORDER BY created DESC LIMIT 50').fetchall()
-    return jsonify(csrf=session['csrf'], jobs=[json.loads(r[0]) for r in rows])
+    return jsonify(csrf=session['csrf'], version=os.getenv('APP_VERSION', 'dev'),
+                   jobs=[json.loads(r[0]) for r in rows])
 
 
 def metadata(path):
