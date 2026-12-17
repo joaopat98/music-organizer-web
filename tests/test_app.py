@@ -91,7 +91,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(job['status'],'ready',job)
         self.assertEqual(len(job['tracks']),1)
         self.assertFalse((ROOT/'escaped.flac').exists())
-        broken=self.stage('broken.flac',b'not audio')
+        with self.assertLogs(module.app.logger, level='ERROR') as captured:
+            broken=self.stage('broken.flac',b'not audio')
+        self.assertIn('valid FLAC', '\n'.join(captured.output))
         self.assertEqual(broken['status'],'failed')
         self.assertTrue((module.INBOX/broken['id']/'uploads').exists())
 
@@ -120,8 +122,11 @@ class Workflow(unittest.TestCase):
         outside=ROOT/'outside';outside.mkdir(exist_ok=True)
         (module.LIBRARY/'Escape Artist').symlink_to(outside,target_is_directory=True)
         job=self.stage();job['tracks'][0].update(artist='Escape Artist',album='Do Not Create')
-        self.client.post(f"/api/jobs/{job['id']}/import",json={'tracks':job['tracks']},headers=self.headers)
-        done=self.wait(job['id']);self.assertEqual(done['status'],'failed',done)
+        with self.assertLogs(module.app.logger, level='ERROR') as captured:
+            self.client.post(f"/api/jobs/{job['id']}/import",json={'tracks':job['tracks']},headers=self.headers)
+            done=self.wait(job['id'])
+        self.assertIn('outside the music library', '\n'.join(captured.output))
+        self.assertEqual(done['status'],'failed',done)
         self.assertFalse((outside/'Do Not Create').exists())
 
     def test_zip_cover_and_symlink(self):
@@ -142,7 +147,9 @@ class Workflow(unittest.TestCase):
         with zipfile.ZipFile(data,'w') as archive:
             info=zipfile.ZipInfo('link.flac');info.external_attr=0o120777<<16
             archive.writestr(info,'/etc/passwd')
-        bad=self.stage('symlink.zip',data.getvalue())
+        with self.assertLogs(module.app.logger, level='ERROR') as captured:
+            bad=self.stage('symlink.zip',data.getvalue())
+        self.assertIn('symbolic links', '\n'.join(captured.output))
         self.assertEqual(bad['status'],'failed')
 
 
