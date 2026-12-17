@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 import zipfile
+import wave
 from pathlib import Path
 
 ROOT = Path(tempfile.mkdtemp())
@@ -101,6 +102,48 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.client.post(f'/api/uploads/{job_id}/0?offset=5',data=b'hello',headers=self.headers).status_code,409)
         self.assertEqual(self.client.post(f'/api/jobs/{job_id}/discard',json={},headers=self.headers).status_code,200)
         self.assertFalse((module.INBOX/job_id).exists())
+
+    def test_wav_tag_edit(self):
+        data=io.BytesIO()
+        with wave.open(data,'wb') as sound:
+            sound.setnchannels(1);sound.setsampwidth(2);sound.setframerate(8000)
+            sound.writeframes(b'\0\0'*800)
+        job=self.stage('untagged.wav',data.getvalue())
+        self.assertEqual(job['status'],'ready',job)
+        self.assertEqual(job['tracks'][0]['title'],'untagged')
+        job['tracks'][0].update(artist='Wave Artist',album='Wave Album',title='Wave Title')
+        self.client.post(f"/api/jobs/{job['id']}/import",json={'tracks':job['tracks']},headers=self.headers)
+        done=self.wait(job['id']);self.assertEqual(done['status'],'complete',done)
+        self.assertEqual(module.metadata(module.LIBRARY/done['tracks'][0]['result'])['artist'],'Wave Artist')
+
+    def test_library_symlink_escape_is_rejected(self):
+        outside=ROOT/'outside';outside.mkdir(exist_ok=True)
+        (module.LIBRARY/'Escape Artist').symlink_to(outside,target_is_directory=True)
+        job=self.stage();job['tracks'][0].update(artist='Escape Artist',album='Do Not Create')
+        self.client.post(f"/api/jobs/{job['id']}/import",json={'tracks':job['tracks']},headers=self.headers)
+        done=self.wait(job['id']);self.assertEqual(done['status'],'failed',done)
+        self.assertFalse((outside/'Do Not Create').exists())
+
+    def test_zip_cover_and_symlink(self):
+        from PIL import Image
+        from mutagen.flac import FLAC
+        image=io.BytesIO();Image.new('RGB',(1400,1400),'green').save(image,'PNG')
+        data=io.BytesIO()
+        with zipfile.ZipFile(data,'w') as archive:
+            archive.writestr('folder/song.flac',self.audio)
+            archive.writestr('folder/cover.png',image.getvalue())
+        job=self.stage('covered.zip',data.getvalue())
+        job['tracks'][0]['album']='Covered Album'
+        self.client.post(f"/api/jobs/{job['id']}/import",json={'tracks':job['tracks']},headers=self.headers)
+        done=self.wait(job['id']);self.assertEqual(done['status'],'complete',done)
+        audio=FLAC(module.LIBRARY/done['tracks'][0]['result'])
+        self.assertEqual(audio.pictures[0].width,1000)
+        data=io.BytesIO()
+        with zipfile.ZipFile(data,'w') as archive:
+            info=zipfile.ZipInfo('link.flac');info.external_attr=0o120777<<16
+            archive.writestr(info,'/etc/passwd')
+        bad=self.stage('symlink.zip',data.getvalue())
+        self.assertEqual(bad['status'],'failed')
 
 
 if __name__=='__main__':

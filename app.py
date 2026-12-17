@@ -95,7 +95,8 @@ def metadata(path):
     audio = File(path, easy=True)
     if audio is None:
         raise ValueError('Not a readable audio file: ' + path.name)
-    defaults = [('artist', 'Unknown Artist'), ('album', 'Unknown Album'), ('title', path.stem)]
+    original_stem = re.sub(r'^[a-f0-9]{32}-', '', path.stem)
+    defaults = [('artist', 'Unknown Artist'), ('album', 'Unknown Album'), ('title', original_stem)]
     if path.suffix.lower() == '.wav':
         frames = {'artist': 'TPE1', 'album': 'TALB', 'title': 'TIT2'}
         return {key: str(audio.tags.get(frames[key], default)) if audio.tags else default
@@ -214,9 +215,9 @@ def import_tracks(job):
         if item.get('cover'):
             embed_cover(source, INBOX / job['id'] / item['cover'])
         parent = LIBRARY / component(item['artist']) / component(item['album'])
-        parent.mkdir(parents=True, exist_ok=True)
         if not parent.resolve().is_relative_to(LIBRARY.resolve()):
             raise ValueError('Destination is outside the music library.')
+        parent.mkdir(parents=True, exist_ok=True)
         stem = component(item['artist'] + ' - ' + item['title'])
         dest = parent / (stem + source.suffix.lower())
         count = 0
@@ -230,6 +231,8 @@ def import_tracks(job):
             temp = parent / ('.organizer-' + uuid.uuid4().hex)
             try:
                 shutil.copyfile(source, temp)
+                if digest(source) != digest(temp):
+                    raise ValueError('Copied audio did not pass checksum verification.')
                 # Atomic, no-overwrite publication, including against the legacy watcher.
                 os.link(temp, dest)
             finally:

@@ -37,7 +37,9 @@ cookie. A private Docker network with no published app port is recommended.
 See `compose.example.yml` for a generic deployment. The main `docker-compose.yml`
 is the Obsidian Traefik/Authelia deployment: paths under `/opt/music-organizer`,
 UID 992, media GID 1001, and no published port. `install.sh` is specific to that
-server and does not remove its existing native organizer or SMB share.
+server. It retires the native watcher only after the new container is healthy,
+and saves its script/unit for recovery. Existing SMB-share files are left intact;
+the new app does not require SMB or Nextcloud.
 
 ## Uploads and recovery
 
@@ -53,8 +55,8 @@ automatic expiry or background deletion of pending batches is performed. Batch
 history is shared by authenticated users; this is intended for a trusted private
 library, not unrelated tenants.
 
-The old SMB watcher can coexist: it watches a separate directory. The web app
-publishes each file atomically without overwriting an existing destination.
+The web app owns the full upload/review/import workflow in one container, with
+no external watcher. It publishes each file atomically without overwriting an existing destination.
 It does not edit existing library files. Back up the library and `/data` as usual.
 
 ## Development

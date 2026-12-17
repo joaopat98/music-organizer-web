@@ -1,5 +1,6 @@
 services:
   music-organizer-web:
+    build: .
     image: ghcr.io/joaopat98/music-organizer-web:latest
     container_name: music-organizer-web
     user: "992:1001"
