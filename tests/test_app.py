@@ -1,0 +1,107 @@
+import io
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(tempfile.mkdtemp())
+for folder in ['inbox', 'music', 'data']:
+    (ROOT / folder).mkdir()
+os.environ.update(INBOX=str(ROOT/'inbox'), LIBRARY=str(ROOT/'music'), DATA=str(ROOT/'data'),
+                  SECRET_KEY='isolated-test-key', TRUSTED_HOSTS='localhost')
+import app as module
+
+
+class Workflow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture = Path(__file__).parent / 'fixture.flac'
+        if not fixture.exists():
+            subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo',
+                            '-t', '0.1', '-metadata', 'artist=Test Artist', '-metadata', 'album=Test Album',
+                            '-metadata', 'title=Test Track', str(fixture)], check=True)
+        cls.audio = fixture.read_bytes()
+
+    def setUp(self):
+        self.client = module.app.test_client()
+        self.headers = {'Remote-User':'test'}
+        response = self.client.get('/api/jobs', headers=self.headers)
+        self.headers['X-CSRF-Token'] = response.json['csrf']
+
+    def wait(self, job_id):
+        for _ in range(100):
+            job = module.get_job(job_id)
+            if job['status'] not in {'preparing','importing'}:
+                return job
+            time.sleep(.03)
+        self.fail('Background processing did not finish')
+
+    def stage(self, name='test.flac', data=None):
+        payload = self.audio if data is None else data
+        r=self.client.post('/api/uploads', json={'files':[{'name':name,'size':len(payload)}]}, headers=self.headers)
+        self.assertEqual(r.status_code,200,r.json);job_id=r.json['id']
+        r=self.client.post(f'/api/uploads/{job_id}/0?offset=0', data=payload, headers=self.headers)
+        self.assertEqual(r.status_code,200,r.json)
+        r=self.client.post(f'/api/uploads/{job_id}/finish', json={}, headers=self.headers)
+        self.assertEqual(r.status_code,202,r.json)
+        return self.wait(job_id)
+
+    def test_auth_and_csrf(self):
+        self.assertEqual(self.client.get('/api/jobs').status_code,401)
+        self.assertEqual(self.client.post('/api/uploads',json={},headers={'Remote-User':'test'}).status_code,403)
+        self.assertEqual(self.client.get('/health').status_code,200)
+
+    def test_import_duplicate_and_collision(self):
+        job=self.stage()
+        self.assertEqual(job['status'],'ready',job)
+        job['tracks'][0]['title']='Edited Title'
+        r=self.client.post(f"/api/jobs/{job['id']}/import",json={'tracks':job['tracks']},headers=self.headers)
+        self.assertEqual(r.status_code,202,r.json)
+        done=self.wait(job['id']);self.assertEqual(done['status'],'complete',done)
+        dest=module.LIBRARY/done['tracks'][0]['result']
+        self.assertTrue(dest.exists())
+        self.assertEqual(module.metadata(dest)['title'],'Edited Title')
+        self.assertFalse((module.INBOX/job['id']).exists())
+        # A second identical upload with the same edit must not add another file.
+        again=self.stage();again['tracks'][0]['title']='Edited Title'
+        self.client.post(f"/api/jobs/{again['id']}/import",json={'tracks':again['tracks']},headers=self.headers)
+        repeated=self.wait(again['id']);self.assertEqual(repeated['status'],'complete',repeated)
+        self.assertEqual(repeated['tracks'][0]['result'],'Already in library')
+        # Different content under the same title gets a suffix, never overwrites.
+        other=self.stage();other['tracks'][0]['title']='Edited Title';other['tracks'][0]['album']='Collision Album'
+        parent=module.LIBRARY/'Test Artist'/'Collision Album';parent.mkdir(parents=True,exist_ok=True)
+        sentinel=parent/'Test Artist - Edited Title.flac';sentinel.write_bytes(b'keep me')
+        self.client.post(f"/api/jobs/{other['id']}/import",json={'tracks':other['tracks']},headers=self.headers)
+        done=self.wait(other['id']);self.assertEqual(done['status'],'complete',done)
+        self.assertEqual(sentinel.read_bytes(),b'keep me')
+        self.assertIn('(1)',done['tracks'][0]['result'])
+
+    def test_archive_path_and_failed_retention(self):
+        data=io.BytesIO()
+        with zipfile.ZipFile(data,'w') as archive:
+            archive.writestr('../../escaped.flac',self.audio)
+            archive.writestr('../../ignored.txt','not extracted')
+        job=self.stage('album.zip',data.getvalue())
+        self.assertEqual(job['status'],'ready',job)
+        self.assertEqual(len(job['tracks']),1)
+        self.assertFalse((ROOT/'escaped.flac').exists())
+        broken=self.stage('broken.flac',b'not audio')
+        self.assertEqual(broken['status'],'failed')
+        self.assertTrue((module.INBOX/broken['id']/'uploads').exists())
+
+    def test_chunk_order_and_early_finish(self):
+        r=self.client.post('/api/uploads',json={'files':[{'name':'a.flac','size':10}]},headers=self.headers)
+        job_id=r.json['id']
+        self.assertEqual(self.client.post(f'/api/uploads/{job_id}/finish',json={},headers=self.headers).status_code,409)
+        self.assertEqual(self.client.post(f'/api/uploads/{job_id}/0?offset=5',data=b'hello',headers=self.headers).status_code,409)
+        self.assertEqual(self.client.post(f'/api/jobs/{job_id}/discard',json={},headers=self.headers).status_code,200)
+        self.assertFalse((module.INBOX/job_id).exists())
+
+
+if __name__=='__main__':
+    unittest.main()

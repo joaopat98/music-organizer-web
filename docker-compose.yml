@@ -1,0 +1,44 @@
+services:
+  music-organizer-web:
+    image: ghcr.io/joaopat98/music-organizer-web:latest
+    container_name: music-organizer-web
+    user: "992:1001"
+    init: true
+    restart: unless-stopped
+    read_only: true
+    env_file: .env
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - type: bind
+        source: /mnt/raid1/media/music-organizer-inbox
+        target: /inbox
+        bind: {create_host_path: false}
+      - type: bind
+        source: /mnt/raid1/media/music
+        target: /music
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/music-organizer/web-data
+        target: /data
+        bind: {create_host_path: false}
+    networks: [proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: proxy
+      traefik.http.routers.music-organizer.rule: Host(`organizer.lindeza.pt`)
+      traefik.http.routers.music-organizer.entrypoints: web
+      traefik.http.routers.music-organizer.middlewares: authelia@file
+      traefik.http.services.music-organizer.loadbalancer.server.port: "8341"
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8341/health',timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+networks:
+  proxy: {external: true}

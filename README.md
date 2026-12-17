@@ -1,0 +1,73 @@
+# Music Organizer Web
+
+A self-hosted upload and review interface for your music library. Upload audio or
+ZIP archives, correct artist/album/title tags, then explicitly import the batch.
+Files are organized as `Artist/Album/Artist - Title.ext`. Existing files are never
+overwritten: identical content is skipped, and name collisions receive a suffix.
+
+Supports MP3, FLAC, M4A, WAV, OGG and OPUS. ZIP cover art is embedded in MP3/FLAC
+when it is larger than the existing embedded cover. ZIP cover art is resized to
+at most 1000 pixels. This is a tag-based organizer, not an automatic music
+identification or metadata lookup service. Untagged tracks need manual review.
+
+## Docker
+
+The image is `ghcr.io/joaopat98/music-organizer-web:latest` (amd64 and arm64).
+For reproducible deployments, pin a version tag. Build locally with
+`docker build -t music-organizer-web .`.
+
+The application **requires an authenticated reverse proxy** that supplies
+`Remote-User`. Do not trust this header from untrusted clients: the proxy must
+remove client-supplied identity headers and set its verified identity. There is
+no built-in account database. The health endpoint is deliberately public.
+
+Mount three existing directories:
+
+| Container path | Contents | Suggested storage |
+| --- | --- | --- |
+| `/music` | Destination music library, writable | Main data disk |
+| `/inbox` | Pending uploads, writable | Main data disk |
+| `/data` | SQLite batch history, writable | SSD |
+
+Set `SECRET_KEY` to a random secret and `TRUSTED_HOSTS` to the hostname(s) used by
+your proxy, comma separated. The container runs as UID/GID `1000:1000` by default;
+override `user:` for your media permissions. HTTPS is required for the session
+cookie. A private Docker network with no published app port is recommended.
+
+See `compose.example.yml` for a generic deployment. The main `docker-compose.yml`
+is the Obsidian Traefik/Authelia deployment: paths under `/opt/music-organizer`,
+UID 992, media GID 1001, and no published port. `install.sh` is specific to that
+server and does not remove its existing native organizer or SMB share.
+
+## Uploads and recovery
+
+The browser sends 32 MiB chunks; total input is limited to 2 GiB per batch.
+Archives may contain up to 5,000 entries and 10 GiB of expanded audio. Encrypted
+archives and audio symlinks are rejected; non-audio entries are ignored except
+cover images. Archive names cannot escape the staging folder.
+
+Jobs require an explicit import action. Source uploads and extracted tracks are
+retained on failure or restart. Successful imports remove the batch's staging
+copies after publication. Unfinished batches can be discarded in the UI. No
+automatic expiry or background deletion of pending batches is performed. Batch
+history is shared by authenticated users; this is intended for a trusted private
+library, not unrelated tenants.
+
+The old SMB watcher can coexist: it watches a separate directory. The web app
+publishes each file atomically without overwriting an existing destination.
+It does not edit existing library files. Back up the library and `/data` as usual.
+
+## Development
+
+Python 3.12+, Node for JavaScript syntax checking, ffmpeg for generating a tiny
+synthetic audio fixture in tests:
+
+```sh
+pip install -r requirements.txt
+python -m unittest discover -s tests -v
+node --check static/app.js
+docker build -t music-organizer-web:test .
+```
+
+GitHub Actions runs checks before publishing main builds to GHCR. Version tags
+(`v0.1.0`, etc.) also publish the corresponding image tag.

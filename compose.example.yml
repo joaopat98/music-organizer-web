@@ -1,0 +1,20 @@
+services:
+  music-organizer:
+    image: ghcr.io/joaopat98/music-organizer-web:latest
+    user: "1000:1000"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Set a long random secret}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:?Set the reverse proxy hostname}
+    # Attach your authenticated reverse proxy to this private network.
+    # The proxy must supply a verified Remote-User header.
+    expose: ["8341"]
+    volumes:
+      - ./music:/music
+      - ./inbox:/inbox
+      - ./data:/data
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
