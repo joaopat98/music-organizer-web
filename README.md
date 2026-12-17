@@ -35,7 +35,7 @@ override `user:` for your media permissions. HTTPS is required for the session
 cookie. A private Docker network with no published app port is recommended.
 
 See `compose.example.yml` for a generic deployment. The main `docker-compose.yml`
-is the Obsidian Traefik/Authelia deployment: paths under `/opt/music-organizer`,
+is the Obsidian Traefik/Authelia deployment: deployment directly under `/opt/music-organizer` (Compose, `.env`, `data/`),
 UID 992, media GID 1001, and no published port. `install.sh` is specific to that
 server. It retires the native watcher only after the new container is healthy,
 and saves its script/unit for recovery. Existing SMB-share files are left intact;

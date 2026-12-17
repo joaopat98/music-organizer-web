@@ -1,7 +1,6 @@
 services:
   music-organizer-web:
-    build: .
-    image: ghcr.io/joaopat98/music-organizer-web:latest
+    image: ghcr.io/joaopat98/music-organizer-web:${MUSIC_ORGANIZER_TAG:-0.1.0}
     container_name: music-organizer-web
     user: "992:1001"
     init: true
@@ -22,7 +21,7 @@ services:
         target: /music
         bind: {create_host_path: false}
       - type: bind
-        source: /opt/music-organizer/web-data
+        source: /opt/music-organizer/data
         target: /data
         bind: {create_host_path: false}
     networks: [proxy]
