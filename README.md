@@ -71,5 +71,9 @@ node --check static/app.js
 docker build -t music-organizer-web:test .
 ```
 
-GitHub Actions runs checks before publishing main builds to GHCR. Version tags
-(`v0.1.0`, etc.) also publish the corresponding image tag.
+GitHub Actions runs checks on `dev`, `main` and pull requests. After checks pass
+on `main`, it automatically creates the next patch release (starting at 0.1.0),
+publishes versioned, commit and `latest` Docker tags for amd64/arm64, and creates
+a GitHub release. Release jobs are serialized, and rerunning a published commit
+reuses its version rather than creating another. Development branch pushes do
+not publish releases.
