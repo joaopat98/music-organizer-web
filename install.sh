@@ -9,7 +9,7 @@ install -d -o music-organizer -g media -m 2770 /opt/music-organizer/data /mnt/ra
 install -o joao -g media -m 644 docker-compose.yml /opt/music-organizer/docker-compose.yml
 if [ ! -e /opt/music-organizer/.env ]; then
     umask 077
-    printf 'MUSIC_ORGANIZER_TAG=0.1.0\nSECRET_KEY=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" > /opt/music-organizer/.env
+    printf 'MUSIC_ORGANIZER_TAG=0.1.2\nSECRET_KEY=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" > /opt/music-organizer/.env
     chown joao:media /opt/music-organizer/.env
 fi
 cd /opt/music-organizer

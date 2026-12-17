@@ -1,6 +1,6 @@
 services:
   music-organizer-web:
-    image: ghcr.io/joaopat98/music-organizer-web:${MUSIC_ORGANIZER_TAG:-0.1.0}
+    image: ghcr.io/joaopat98/music-organizer-web:${MUSIC_ORGANIZER_TAG:-0.1.2}
     container_name: music-organizer-web
     user: "992:1001"
     init: true
