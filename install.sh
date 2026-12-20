@@ -4,12 +4,15 @@ cd /home/joao/music-organizer-web-staging
 mountpoint -q /mnt/raid1
 test "$(id -u music-organizer)" = 992
 test "$(getent group media | cut -d: -f3)" = 1001
+test -d /opt/slskd/data/downloads
+chgrp media /opt/slskd/data/downloads
+chmod g+rws /opt/slskd/data/downloads
 install -d -o joao -g media -m 2775 /opt/music-organizer
 install -d -o music-organizer -g media -m 2770 /opt/music-organizer/data /opt/music-organizer/uploads
 install -o joao -g media -m 644 docker-compose.yml /opt/music-organizer/docker-compose.yml
 if [ ! -e /opt/music-organizer/.env ]; then
     umask 077
-    printf 'MUSIC_ORGANIZER_TAG=0.1.2\nSECRET_KEY=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" > /opt/music-organizer/.env
+    printf 'MUSIC_ORGANIZER_TAG=0.1.5\nSECRET_KEY=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" > /opt/music-organizer/.env
     chown joao:media /opt/music-organizer/.env
 fi
 cd /opt/music-organizer

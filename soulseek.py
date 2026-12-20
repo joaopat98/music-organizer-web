@@ -98,6 +98,8 @@ def stage(root, folder, files):
 
 
 def cleanup(root, files):
+    if root is None:
+        return [item['path'] for item in files]
     retained = []
     for item in files:
         try:
