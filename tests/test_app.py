@@ -8,6 +8,7 @@ import time
 import unittest
 import zipfile
 import wave
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(tempfile.mkdtemp())
@@ -227,6 +228,19 @@ class SoulseekWorkflow(WorkflowHelpers):
         self.assertTrue((self.album / 'song.flac').exists())
         self.assertTrue((self.album / 'second.flac').exists())
         self.assertTrue((module.INBOX / job['id']).exists())
+
+    def test_soulseek_partial_preparation_cannot_import_or_remove_sources(self):
+        (self.album / 'second.flac').write_bytes(self.audio)
+        with patch.object(module, 'metadata', side_effect=[{'artist': 'Artist', 'album': 'Album', 'title': 'First'}, ValueError('Bad second track')]):
+            with self.assertLogs(module.app.logger, level='ERROR'):
+                job = self.add()
+        self.assertEqual(job['status'], 'failed', job)
+        self.assertEqual(len(job['tracks']), 1)
+        self.assertFalse(job.get('source_prepared'))
+        response = self.client.post(f"/api/jobs/{job['id']}/import", json={'tracks': job['tracks']}, headers=self.headers)
+        self.assertEqual(response.status_code, 409)
+        self.assertTrue((self.album / 'song.flac').exists())
+        self.assertTrue((self.album / 'second.flac').exists())
 
     def test_soulseek_rejects_traversal_and_links(self):
         for path in ['../music', '/etc', '', None]:

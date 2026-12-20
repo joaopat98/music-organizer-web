@@ -233,6 +233,8 @@ def embed_cover(source, cover):
 
 
 def import_tracks(job):
+    if job.get('source') == 'soulseek' and not job.get('source_prepared'):
+        raise ValueError('This download batch did not finish preparing. Discard it and add it again.')
     tracks = INBOX / job['id'] / 'tracks'
     for item in job['tracks']:
         if item.get('result'):
@@ -296,6 +298,7 @@ def work(job, action):
             if action == 'soulseek':
                 soulseek.stage(SOULSEEK, INBOX / job['id'], job['source_files'])
                 prepare(job)
+                job['source_prepared'] = True
             elif action == 'prepare':
                 prepare(job)
             else:
@@ -402,6 +405,8 @@ def start_import(job_id):
         job = get_job(job_id)
         if job['status'] not in {'ready', 'failed'} or not job['tracks']:
             abort(409, 'This batch is not ready to import.')
+        if job.get('source') == 'soulseek' and not job.get('source_prepared'):
+            abort(409, 'This download batch did not finish preparing. Discard it and add it again.')
         edits = request.get_json().get('tracks', [])
         if len(edits) != len(job['tracks']):
             abort(400, 'Track list changed. Refresh first.')

@@ -27,7 +27,7 @@ const root = process.env.SOURCE_DIR || path.resolve(__dirname, '..');
      assert.equal(request.headers()['x-csrf-token'], 'test-csrf');
      submitted = request.postDataJSON();
      if (url.pathname === '/api/soulseek') {
-      jobs = [{id, created: Date.now()/1000, status: 'ready', source_name: album,
+      jobs = [{id, created: Date.now()/1000, status: 'ready', source: 'soulseek', source_prepared: true, source_name: album,
        tracks: [{artist: 'Artist', album: 'Album', title: 'Song', file: 'Song.flac'}]}];
       return json({id});
      }
