@@ -19,11 +19,13 @@ from mutagen.flac import FLAC, Picture
 from PIL import Image
 from werkzeug.exceptions import HTTPException
 from werkzeug.utils import secure_filename
+import soulseek
 
 os.umask(0o002)
 INBOX = Path(os.getenv('INBOX', '/inbox'))
 LIBRARY = Path(os.getenv('LIBRARY', '/music'))
 DATA = Path(os.getenv('DATA', '/data'))
+SOULSEEK = Path(os.environ['SOULSEEK_DOWNLOADS']) if os.getenv('SOULSEEK_DOWNLOADS') else None
 EXTENSIONS = {'.mp3', '.flac', '.m4a', '.wav', '.ogg', '.opus'}
 app = Flask(__name__, static_folder='static', static_url_path='')
 app.config.update(SECRET_KEY=os.environ['SECRET_KEY'], MAX_CONTENT_LENGTH=2 * 1024**3,
@@ -90,6 +92,44 @@ def jobs():
         rows = c.execute('SELECT document FROM jobs ORDER BY created DESC LIMIT 50').fetchall()
     return jsonify(csrf=session['csrf'], version=os.getenv('APP_VERSION', 'dev'),
                    jobs=[json.loads(r[0]) for r in rows])
+
+
+@app.get('/api/soulseek')
+def soulseek_downloads():
+    if SOULSEEK is None:
+        return jsonify(enabled=False, entries=[])
+    relative = request.args.get('path', '')
+    try:
+        entries = soulseek.listing(SOULSEEK, relative, EXTENSIONS | {'.zip'})
+    except (OSError, ValueError) as exc:
+        abort(409, str(exc))
+    return jsonify(enabled=True, path=relative, entries=entries)
+
+
+@app.post('/api/soulseek')
+def add_soulseek_download():
+    if SOULSEEK is None:
+        abort(409, 'Soulseek downloads are not configured.')
+    relative = (request.get_json(silent=True) or {}).get('path')
+    with lock:
+        try:
+            files = soulseek.manifest(SOULSEEK, relative, EXTENSIONS | {'.zip'})
+        except (OSError, ValueError) as exc:
+            abort(409, str(exc))
+        selected = {f['path'] for f in files}
+        with db() as c:
+            existing = [json.loads(row[0]) for row in c.execute('SELECT document FROM jobs')]
+        for job in existing:
+            if job['status'] != 'complete' and selected.intersection(f['path'] for f in job.get('source_files', [])):
+                abort(409, 'These downloads are already in a batch. Review or discard that batch first.')
+        total = sum(f['snapshot']['size'] for f in files)
+        if shutil.disk_usage(INBOX).free < 2 * total + 10 * 1024**3:
+            abort(409, 'Keep at least 10 GB free on the upload disk.')
+        job = dict(id=uuid.uuid4().hex, created=time.time(), status='preparing', tracks=[],
+                   source='soulseek', source_name=relative, source_files=files)
+        save(job)
+        threading.Thread(target=work, args=(job, 'soulseek'), daemon=True).start()
+    return jsonify(id=job['id']), 202
 
 
 def metadata(path):
@@ -240,6 +280,10 @@ def import_tracks(job):
                 temp.unlink(missing_ok=True)
             item['result'] = str(dest.relative_to(LIBRARY))
         save(job)
+    if job.get('source') == 'soulseek':
+        retained = soulseek.cleanup(SOULSEEK, job['source_files'])
+        if retained:
+            job['source_warning'] = f'Import succeeded. {len(retained)} source file(s) changed or could not be removed; they were retained in Soulseek downloads.'
     job['status'] = 'complete'
     save(job)
     # The verified library files are now the retained copy; remove staging originals.
@@ -249,7 +293,10 @@ def import_tracks(job):
 def work(job, action):
     try:
         with lock:
-            if action == 'prepare':
+            if action == 'soulseek':
+                soulseek.stage(SOULSEEK, INBOX / job['id'], job['source_files'])
+                prepare(job)
+            elif action == 'prepare':
                 prepare(job)
             else:
                 import_tracks(job)

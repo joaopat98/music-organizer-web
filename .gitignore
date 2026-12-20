@@ -6,3 +6,4 @@ data/
 inbox/
 music/
 tests/fixture.flac
+node_modules/

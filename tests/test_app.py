@@ -18,7 +18,7 @@ os.environ.update(INBOX=str(ROOT/'inbox'), LIBRARY=str(ROOT/'music'), DATA=str(R
 import app as module
 
 
-class Workflow(unittest.TestCase):
+class WorkflowHelpers(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         fixture = Path(__file__).parent / 'fixture.flac'
@@ -52,6 +52,8 @@ class Workflow(unittest.TestCase):
         self.assertEqual(r.status_code,202,r.json)
         return self.wait(job_id)
 
+
+class Workflow(WorkflowHelpers):
     def test_auth_and_csrf(self):
         self.assertEqual(self.client.get('/api/jobs').status_code,401)
         self.assertEqual(self.client.post('/api/uploads',json={},headers={'Remote-User':'test'}).status_code,403)
@@ -151,6 +153,90 @@ class Workflow(unittest.TestCase):
             bad=self.stage('symlink.zip',data.getvalue())
         self.assertIn('symbolic links', '\n'.join(captured.output))
         self.assertEqual(bad['status'],'failed')
+
+
+class SoulseekWorkflow(WorkflowHelpers):
+    def setUp(self):
+        super().setUp()
+        self.previous_source = module.SOULSEEK
+        module.SOULSEEK = ROOT / 'soulseek'
+        module.SOULSEEK.mkdir(exist_ok=True)
+        self.relative = self._testMethodName + '/Album'
+        self.album = module.SOULSEEK / self.relative
+        self.album.mkdir(parents=True)
+        (self.album / 'song.flac').write_bytes(self.audio)
+
+    def tearDown(self):
+        module.SOULSEEK = self.previous_source
+
+    def add(self):
+        response = self.client.post('/api/soulseek', json={'path': self.relative}, headers=self.headers)
+        self.assertEqual(response.status_code, 202, response.json)
+        return self.wait(response.json['id'])
+
+    def finish(self, job):
+        for track in job['tracks']:
+            track['album'] = self._testMethodName
+        response = self.client.post(f"/api/jobs/{job['id']}/import", json={'tracks': job['tracks']}, headers=self.headers)
+        self.assertEqual(response.status_code, 202, response.json)
+        return self.wait(job['id'])
+
+    def test_soulseek_review_import_and_cleanup(self):
+        (self.album / 'cover.jpg').write_bytes(b'leave sidecar artwork alone')
+        (self.album / 'Disc 2').mkdir()
+        (self.album / 'Disc 2' / 'another.flac').write_bytes(self.audio)
+        listing = self.client.get('/api/soulseek', query_string={'path': self.relative}, headers=self.headers)
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(len(listing.json['entries']), 2)  # Audio + subfolder, no artwork.
+        job = self.add()
+        self.assertEqual(job['status'], 'ready', job)
+        self.assertEqual(len(job['tracks']), 2)
+        self.assertTrue((self.album / 'song.flac').exists())
+        duplicate = self.client.post('/api/soulseek', json={'path': self.relative + '/song.flac'}, headers=self.headers)
+        self.assertEqual(duplicate.status_code, 409)
+        done = self.finish(job)
+        self.assertEqual(done['status'], 'complete', done)
+        self.assertFalse((self.album / 'song.flac').exists())
+        self.assertFalse((self.album / 'Disc 2').exists())
+        self.assertTrue((self.album / 'cover.jpg').exists())
+        self.assertFalse((module.INBOX / job['id']).exists())
+
+    def test_soulseek_changed_source_is_retained(self):
+        job = self.add()
+        source = self.album / 'song.flac'
+        source.write_bytes(b'a newly replaced download')
+        done = self.finish(job)
+        self.assertEqual(done['status'], 'complete', done)
+        self.assertIn('retained', done['source_warning'])
+        self.assertEqual(source.read_bytes(), b'a newly replaced download')
+
+    def test_soulseek_discard_preserves_source(self):
+        job = self.add()
+        self.client.post(f"/api/jobs/{job['id']}/discard", json={}, headers=self.headers)
+        self.assertEqual((self.album / 'song.flac').read_bytes(), self.audio)
+        self.assertEqual(self.add()['status'], 'ready')
+
+    def test_soulseek_failed_import_preserves_all_sources(self):
+        (self.album / 'second.flac').write_bytes(self.audio)
+        job = self.add()
+        second = module.INBOX / job['id'] / 'tracks' / job['tracks'][1]['file']
+        second.write_bytes(b'broken staging file')
+        with self.assertLogs(module.app.logger, level='ERROR'):
+            failed = self.finish(job)
+        self.assertEqual(failed['status'], 'failed', failed)
+        self.assertTrue((self.album / 'song.flac').exists())
+        self.assertTrue((self.album / 'second.flac').exists())
+        self.assertTrue((module.INBOX / job['id']).exists())
+
+    def test_soulseek_rejects_traversal_and_links(self):
+        for path in ['../music', '/etc', '', None]:
+            response = self.client.post('/api/soulseek', json={'path': path}, headers=self.headers)
+            self.assertEqual(response.status_code, 409, response.json)
+        (self.album / 'escape.flac').symlink_to(ROOT / 'music')
+        response = self.client.post('/api/soulseek', json={'path': self.relative}, headers=self.headers)
+        self.assertEqual(response.status_code, 409)
+        response = self.client.get('/api/soulseek', query_string={'path': self.relative + '/escape.flac'}, headers=self.headers)
+        self.assertEqual(response.status_code, 409)
 
 
 if __name__=='__main__':

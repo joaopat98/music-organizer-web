@@ -28,6 +28,7 @@ Mount three existing directories:
 | `/music` | Destination music library, writable | Main data disk |
 | `/inbox` | Pending uploads, writable | SSD |
 | `/data` | SQLite batch history, writable | SSD |
+| `/soulseek` (optional) | slskd completed downloads, writable | SSD or main data disk |
 
 Set `SECRET_KEY` to a random secret and `TRUSTED_HOSTS` to the hostname(s) used by
 your proxy, comma separated. The container runs as UID/GID `1000:1000` by default;
@@ -58,6 +59,26 @@ library, not unrelated tenants.
 The web app owns the full upload/review/import workflow in one container, with
 no external watcher. It publishes each file atomically without overwriting an existing destination.
 It does not edit existing library files. Back up the library and `/data` as usual.
+
+## Soulseek downloads
+
+Set `SOULSEEK_DOWNLOADS=/soulseek` and mount **only slskd's completed-downloads
+directory** there. Do not mount its incomplete-downloads directory. The Obsidian
+deployment uses `/opt/slskd/data/downloads`. Give both containers a shared group
+with read/write access and setgid on that directory so new download folders
+inherit the shared group. slskd should keep its group-writable umask (`0002`).
+
+The Soulseek downloads section browses folders and adds a folder or individual
+audio/ZIP file to the existing review workflow, with the same 500-file/2-GiB
+input limits. Files are copied into a batch and checksummed before review.
+Overlapping pending batches are rejected. Adding or discarding a batch does not
+remove its source downloads. Only after the entire library import succeeds are
+unchanged, checksummed source files removed. Files that changed or cannot be
+removed are retained with a visible warning. Empty source subfolders are removed;
+artwork, unsupported files and unrelated downloads are retained.
+
+There is no automatic import, separate watcher, slskd API key or new public port.
+The section stays hidden when `SOULSEEK_DOWNLOADS` is unset.
 
 ## Development
 

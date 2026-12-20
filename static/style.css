@@ -3,3 +3,5 @@
 #version{font-size:12px;font-weight:400;color:#a8afb7;margin-left:8px;white-space:nowrap}
 
 .upload.dragging{border-color:#8db4e9;outline:1px solid #8db4e9;background:#202936}
+
+.downloads{background:#1c1f23;border:1px solid #34383d;border-radius:4px;padding:16px;margin:16px 0}.downloads .sectionhead{margin:0 0 10px}.download-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #34383d}.download-row>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.folder{text-align:left}.download-path{flex:1;overflow-wrap:anywhere}#download-message:empty{display:none}@media(max-width:600px){.downloads{padding:12px}.download-row{flex-wrap:wrap}.download-row>:first-child{flex-basis:100%}.download-row .date{flex:1}.downloads .actions{flex-wrap:wrap}}

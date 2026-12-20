@@ -1,0 +1,7 @@
+{
+  "name": "music-organizer-web-ui-tests",
+  "private": true,
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

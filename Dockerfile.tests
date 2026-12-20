@@ -1,0 +1,8 @@
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
+WORKDIR /work
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY static ./static
+COPY tests/ui.cjs ./tests/ui.cjs
+USER pwuser
+CMD ["node", "tests/ui.cjs"]

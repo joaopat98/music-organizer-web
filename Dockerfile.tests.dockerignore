@@ -1,0 +1,9 @@
+.git
+.env
+.venv
+node_modules
+__pycache__
+data
+inbox
+music
+tests/fixture.flac
