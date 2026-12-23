@@ -12,7 +12,7 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, request, session
+from flask import Flask, abort, jsonify, request, session, send_file
 from mutagen import File
 from mutagen.id3 import ID3, APIC, TPE1, TALB, TIT2
 from mutagen.flac import FLAC, Picture
@@ -20,6 +20,7 @@ from PIL import Image
 from werkzeug.exceptions import HTTPException
 from werkzeug.utils import secure_filename
 import soulseek
+import artwork
 
 os.umask(0o002)
 INBOX = Path(os.getenv('INBOX', '/inbox'))
@@ -104,6 +105,64 @@ def soulseek_downloads():
     except (OSError, ValueError) as exc:
         abort(409, str(exc))
     return jsonify(enabled=True, path=relative, entries=entries)
+
+
+@app.get('/api/jobs/<job_id>/cover/<name>')
+def cover_image(job_id, name):
+    job = get_job(job_id)
+    if not re.fullmatch(r'[a-f0-9]{32}\.jpg', name) or not any(t.get('cover') == name for t in job['tracks']):
+        abort(404)
+    folder = INBOX / job_id
+    path = folder / name
+    if request.args.get('thumbnail') == '1':
+        preview = folder / (name[:-4] + '-preview.jpg')
+        if preview.exists():
+            path = preview
+    if not path.is_file():
+        abort(404)
+    response = send_file(path, mimetype='image/jpeg', conditional=True)
+    response.headers['Cache-Control'] = 'private, max-age=3600'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+@app.route('/api/jobs/<job_id>/cover', methods=['POST', 'DELETE'], defaults={'index': None})
+@app.route('/api/jobs/<job_id>/cover/<int:index>', methods=['POST', 'DELETE'])
+def change_cover(job_id, index):
+    with lock:
+        job = get_job(job_id)
+        if job['status'] not in {'ready', 'failed'} or not job['tracks']:
+            abort(409, 'Wait for this batch to finish preparing.')
+        if job.get('source') == 'soulseek' and not job.get('source_prepared'):
+            abort(409, 'Discard this incomplete batch and add it again.')
+        if index is not None and index >= len(job['tracks']):
+            abort(404)
+        selected = job['tracks'] if index is None else [job['tracks'][index]]
+        selected = [track for track in selected if not track.get('result')]
+        if not selected:
+            abort(409, 'These tracks have already been imported.')
+        if request.method == 'DELETE':
+            details = dict(cover=None, cover_source=None, cover_width=None, cover_height=None, cover_bytes=0, cover_action='remove')
+        else:
+            if request.content_length is None or request.content_length > artwork.MAX_BYTES:
+                abort(400, 'Choose an image up to 20 MB.')
+            side = request.args.get('max_side', '1000')
+            if side == 'original':
+                max_side = None
+            elif side.isdigit() and 64 <= int(side) <= 6000:
+                max_side = int(side)
+            else:
+                abort(400, 'Choose a maximum side between 64 and 6000 pixels, or keep original dimensions.')
+            try:
+                raw = request.stream.read(artwork.MAX_BYTES + 1)
+                details = artwork.store(INBOX / job_id, raw, max_side)
+            except (OSError, ValueError, Image.DecompressionBombError):
+                abort(400, 'Choose a valid JPEG, PNG or WebP image up to 20 MB and 40 million pixels.')
+            details.update(cover_source='Uploaded image', cover_action='replace')
+        for track in selected:
+            track.update(details)
+        save(job)
+    return jsonify(job=job)
 
 
 @app.post('/api/soulseek')
@@ -192,7 +251,8 @@ def prepare(job):
     job['tracks'] = []
     for path in sorted(tracks.iterdir()):
         if path.suffix.lower() in EXTENSIONS:
-            job['tracks'].append(dict(file=path.name, cover=covers.get(path.name), **metadata(path)))
+            job['tracks'].append(dict(file=path.name, **metadata(path),
+                                     **artwork.select(folder, path, covers.get(path.name))))
     if not job['tracks']:
         raise ValueError('No supported audio tracks found.')
     job['status'] = 'ready'
@@ -255,7 +315,11 @@ def import_tracks(job):
                 for key in old:
                     audio[key] = [item[key]]
             audio.save()
-        if item.get('cover'):
+        if item.get('cover_action') == 'remove':
+            artwork.write(source)
+        elif item.get('cover_action') == 'replace':
+            artwork.write(source, INBOX / job['id'] / item['cover'])
+        elif item.get('cover') and 'cover_action' not in item:
             embed_cover(source, INBOX / job['id'] / item['cover'])
         parent = LIBRARY / component(item['artist']) / component(item['album'])
         if not parent.resolve().is_relative_to(LIBRARY.resolve()):
@@ -442,3 +506,15 @@ with db() as connection:
         if job['status'] in {'preparing', 'importing'}:
             job.update(status='failed', error='Service restarted during processing; files were retained.')
             connection.execute('UPDATE jobs SET document=? WHERE id=?', (json.dumps(job), job['id']))
+        if job['status'] in {'ready', 'failed'}:
+            changed = False
+            for track in job['tracks']:
+                path = INBOX / job['id'] / 'tracks' / track['file']
+                if 'cover_action' not in track and not track.get('result') and path.is_file():
+                    try:
+                        track.update(artwork.select(path.parent.parent, path, track.get('cover')))
+                        changed = True
+                    except (OSError, ValueError, artwork.MutagenError):
+                        app.logger.warning('Could not inspect existing artwork for batch %s', job['id'])
+            if changed:
+                connection.execute('UPDATE jobs SET document=? WHERE id=?', (json.dumps(job), job['id']))

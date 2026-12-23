@@ -2,7 +2,7 @@ let csrf='',busy=false,editing=false;
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url,data){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(data||{})});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
 async function refresh(force=false){if((busy||editing)&&!force)return;try{const r=await fetch('/api/jobs');if(!r.ok)throw Error('Sign in again or refresh this page.');const d=await r.json();csrf=d.csrf;$('#version').textContent=d.version==='dev'?'dev':'v'+d.version;$('#jobs').innerHTML=d.jobs.length?d.jobs.map(j=>render(j)).join(''):'<p>No batches.</p>';}catch(e){$('#message').textContent=e.message;}}
-function render(j){const ready=(j.status==='ready'||j.status==='failed')&&j.tracks.length&&(j.source!=='soulseek'||j.source_prepared);return `<article class="batch" data-id="${j.id}"><div class="batchhead"><div><strong>${j.tracks.length?j.tracks.length+' tracks':'Upload'}</strong><div class="date">${esc(new Date(j.created*1000).toLocaleString())}</div></div><span class="badge ${j.status==='failed'?'failed':''}">${esc(j.status)}</span></div>${j.source_name?`<p>Soulseek: ${esc(j.source_name)}</p>`:''}${j.source_warning?`<p class="error">${esc(j.source_warning)}</p>`:''}${j.error?`<p class="error">${esc(j.error)}</p>`:''}${ready?`<div class="tablewrap"><table><thead><tr><th>ARTIST</th><th>ALBUM</th><th>TITLE</th></tr></thead><tbody>${j.tracks.map(t=>`<tr>${['artist','album','title'].map(k=>`<td><input type="text" data-field="${k}" value="${esc(t[k])}" maxlength="300" ${t.result?'disabled':''} aria-label="${k}"></td>`).join('')}</tr>`).join('')}</tbody></table></div><div class="actions"><button data-action="import">Import into library</button><button class="secondary" data-action="discard">Discard upload</button></div>`:j.status==='complete'?`<p>Import complete.</p><div class="results">${j.tracks.map(t=>`<div>${esc(t.result)}</div>`).join('')}</div>`:['failed','uploading'].includes(j.status)?'<button class="secondary" data-action="discard">Discard upload</button>':'<p>Processing…</p>'}</article>`;}
+function render(j){return renderWithCovers(j);}
 $('#files').onchange=()=>{$('#selection').textContent=$('#files').files.length+' file(s) selected';};
 const dropzone=$('.upload');
 const fileDrag=e=>Array.from(e.dataTransfer?.types||[]).includes('Files');
@@ -38,7 +38,7 @@ $('#upload').onsubmit=async e=>{
  finally{busy=false;$('#send').disabled=false;$('#progress').hidden=true;refresh();}
 };
 $('#jobs').addEventListener('focusin',e=>{if(e.target.matches('input'))editing=true;});
-$('#jobs').addEventListener('click',async e=>{const action=e.target.dataset.action;if(!action)return;const batch=e.target.closest('.batch');if(action==='discard'&&!confirm('Discard this upload? Existing library files will stay.'))return;e.target.disabled=true;try{const tracks=[...batch.querySelectorAll('tbody tr')].map(row=>Object.fromEntries([...row.querySelectorAll('input')].map(i=>[i.dataset.field,i.value])));await api(`/api/jobs/${batch.dataset.id}/${action}`,{tracks});editing=false;await refresh(true);}catch(err){$('#message').textContent=err.message;e.target.disabled=false;}});
+$('#jobs').addEventListener('click',async e=>{const action=e.target.dataset.action;if(!action)return;const batch=e.target.closest('.batch');if(action==='discard'&&!confirm('Discard this upload? Existing library files will stay.'))return;e.target.disabled=true;try{const tracks=[...batch.querySelectorAll('tbody tr')].map(row=>Object.fromEntries([...row.querySelectorAll('input[data-field]')].map(i=>[i.dataset.field,i.value])));await api(`/api/jobs/${batch.dataset.id}/${action}`,{tracks});editing=false;await refresh(true);}catch(err){$('#message').textContent=err.message;e.target.disabled=false;}});
 let downloadPath='',addingDownload=false,downloadRequest=0;
 async function refreshDownloads(){
  const sequence=++downloadRequest;
@@ -62,4 +62,4 @@ $('#soulseek').addEventListener('click',async e=>{
  catch(err){$('#download-message').textContent=err.message;}
  finally{addingDownload=false;button.disabled=false;}
 });
-refresh();refreshDownloads();setInterval(()=>refresh(),5000);setInterval(()=>refreshDownloads(),15000);
+setupCoverControls();refresh();refreshDownloads();setInterval(()=>refresh(),5000);setInterval(()=>refreshDownloads(),15000);

@@ -5,7 +5,7 @@ LABEL org.opencontainers.image.version=${APP_VERSION}
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py soulseek.py ./
+COPY app.py soulseek.py artwork.py ./
 COPY static ./static
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 1000:1000

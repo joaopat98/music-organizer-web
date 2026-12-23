@@ -5,10 +5,24 @@ ZIP archives, correct artist/album/title tags, then explicitly import the batch.
 Files are organized as `Artist/Album/Artist - Title.ext`. Existing files are never
 overwritten: identical content is skipped, and name collisions receive a suffix.
 
-Supports MP3, FLAC, M4A, WAV, OGG and OPUS. ZIP cover art is embedded in MP3/FLAC
-when it is larger than the existing embedded cover. ZIP cover art is resized to
-at most 1000 pixels. This is a tag-based organizer, not an automatic music
+Supports MP3, FLAC, M4A, WAV, OGG and OPUS. Automatic ZIP cover selection uses
+the ZIP image when it is larger than the embedded front cover; otherwise the
+embedded artwork is retained. ZIP cover art is resized to at most 1000 pixels.
+This is a tag-based organizer, not an automatic music
 identification or metadata lookup service. Untagged tracks need manual review.
+
+Each track previews the artwork selected for import, with its source, dimensions
+and image byte size. The original file's embedded-art dimensions and byte size
+are shown separately. Upload a JPEG, PNG or WebP replacement for one track or the
+whole batch, or remove its cover. Explicit replacements override the old cover
+even when smaller. Artwork is written only into staged copies during import.
+
+Replacement uploads can keep their original dimensions or be resized to a
+maximum side between 64 and 6000 pixels (1000 by default), preserving aspect
+ratio without enlargement. Inputs are limited to 20 MiB and 40 million pixels.
+Replacement art is stored as JPEG. Small preview thumbnails are served separately.
+Embedding and removal work in all six supported audio formats. The original
+source/download files are not edited. Cover changes preserve unsaved tag edits.
 
 ## Docker
 
